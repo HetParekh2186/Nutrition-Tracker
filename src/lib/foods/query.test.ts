@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { editDistance, planQuery, prefixTsQuery, vocabulary } from "./query";
+import {
+  editDistance,
+  planQuery,
+  prefixTsQuery,
+  singular,
+  vocabulary,
+} from "./query";
 
 describe("prefixTsQuery", () => {
   it("makes every word a prefix match", () => {
@@ -46,6 +52,7 @@ describe("planQuery", () => {
       corrected: "chicken breast",
       lead: ["chicken"],
       terms: ["chicken", "breast"],
+      heads: ["chicken breast"],
     });
     expect(planQuery("brocolli", VOCAB)?.corrected).toBe("broccoli");
   });
@@ -70,6 +77,20 @@ describe("planQuery", () => {
     expect(planQuery("pb", VOCAB)?.tsquery).toBe(
       "(pb:* | (peanut:* & butter:*))",
     );
+  });
+});
+
+describe("food heads", () => {
+  it("reads the query as a food's own name, singular", () => {
+    expect(planQuery("bananas", VOCAB)?.heads).toEqual(["banana"]);
+    expect(planQuery("egg white", VOCAB)?.heads).toEqual(["egg white"]);
+  });
+
+  it("singularizes plurals but keeps short words and -ss", () => {
+    expect(singular("tomatoes")).toBe("tomato");
+    expect(singular("oats")).toBe("oat");
+    expect(singular("glass")).toBe("glass");
+    expect(singular("bus")).toBe("bus");
   });
 });
 

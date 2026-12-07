@@ -220,3 +220,17 @@ test("finds fast food and restaurant items by chain", async ({
     page.getByRole("option", { name: /^Paneer/ }).first(),
   ).toBeVisible();
 });
+
+test("a plain word shows the plain food first", async ({ page, isMobile }) => {
+  await signInAsDemo(page);
+  await openQuickLog(page, isMobile);
+  const search = page.getByPlaceholder(/Search foods/);
+
+  // The fruit itself, not banana chips or banana peppers.
+  await search.fill("banana");
+  await expect(page.getByRole("option").first()).toHaveText(/^Bananas?, raw/);
+
+  // A whole egg, not a yolk or a white.
+  await search.fill("egg");
+  await expect(page.getByRole("option").first()).toContainText(/whole/i);
+});
