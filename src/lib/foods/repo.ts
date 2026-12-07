@@ -143,6 +143,18 @@ export function foodVocabulary(): Promise<Vocabulary> {
   return vocab;
 }
 
+// Forms people mean by a plain word ("banana" is a raw banana)...
+const PLAIN_FORM =
+  "\\m(raw|whole|plain|cooked|boiled|baked|roasted|grilled|steamed|large|medium)\\M";
+// ...and forms they would have named ("banana chips", "canned peaches").
+const PROCESSED =
+  "\\m(canned|frozen|dried|dehydrated|powder|powdered|mix|sweetened|syrup|babyfood|baby food|toddler|infant|fortified|imitation|concentrate|pickled|candied|instant|juice|oil|dip|soup|sauce|chips|drink|nectar)\\M";
+
+// Parts of a food, which a plain word does not mean ("egg" is a whole egg).
+const PART_WORDS =
+  "(yolk|white|skin|neck|back|giblets|gizzard|feet|leaves|stalks|peel|bones|carcass)";
+const PART = `, (egg )?${PART_WORDS}(,|$)`;
+
 function escapeRegex(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -170,6 +182,12 @@ export async function searchFoodsPlanned(
   // The first word, or a synonym of it, starting the name ranks first.
   const lead = `(${plan.lead.map(escapeRegex).join("|")})(s|es)?`;
   const display = sql`coalesce(f.common_name, f.name)`;
+  // The food itself: the first part of its name is the whole query
+  // ("Banana, raw" or "Bananas, ripe" for "banana"), not a dish or product
+  // that starts with it ("Banana chips", "Milk chocolate").
+  const head = `^(${plan.heads.map(escapeRegex).join("|")})(s|es)?$`;
+  const firstPart = sql`lower(trim(split_part(${display}, ',', 1)))`;
+  const kindOf = `^[a-z-]+ (${plan.heads.map(escapeRegex).join("|")})(s|es)?$`;
   const sim = sql`greatest(word_similarity(${q}, ${display}), word_similarity(${q}, f.name))`;
   // Where a restaurant item comes from: its brand, or the all-caps head of
   // an older USDA name ("DIGIORNO Pizza, ...").
@@ -200,6 +218,20 @@ export async function searchFoodsPlanned(
              + case when ${display} ~* ${`^${lead}\\M`} then 0.35
                     when ${display} ~* ${`\\m${lead}\\M`} then 0.15
                     else 0 end
+             + case when ${firstPart} ~ ${head} then 0.5
+                    -- "egg white" is "Egg, white, raw" read without commas.
+                    when ${q} like '% %'
+                     and lower(regexp_replace(${display}, ',\\s*', ' ', 'g'))
+                         ~ ${`^(${plan.heads.map(escapeRegex).join("|")})(s|es)?( |$)`}
+                    then 0.45
+                    -- A kind of it: "Whole milk", "White rice", "Cooked pasta".
+                    when ${firstPart} ~ ${kindOf} then 0.35
+                    else 0 end
+             - case when ${display} ~* ${PART} and ${q} !~* ${PART_WORDS}
+                    then 0.3 else 0 end
+             + case when ${display} ~* ${PLAIN_FORM} then 0.1 else 0 end
+             - case when ${display} ~* ${PROCESSED} and ${q} !~* ${PROCESSED}
+                    then 0.25 else 0 end
              + case when f.owner_id is not null then 0.2 else 0 end
              -- Chain and brand items sink below everyday foods, and generic
              -- fast food a little, unless the query names the place.
@@ -209,9 +241,6 @@ export async function searchFoodsPlanned(
                     when (f.brand is not null and f.source like 'usda%')
                       or f.name ~ '^[A-Z][A-Z''&.]{2,}' then 0.45
                     else 0 end
-             -- Dried and powdered forms are rarely what a short query means.
-             - case when f.name ~* '\\m(dried|dehydrated|powder|powdered|mix)\\M'
-                     and ${q} !~* '(dried|dehydrated|powder|mix)' then 0.25 else 0 end
              - length(${display}) * 0.006 as text_score
         from foods f, to_tsquery('english', ${plan.tsquery}) as tq(q)
        where (f.owner_id is null or f.owner_id = ${userId})

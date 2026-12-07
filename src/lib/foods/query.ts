@@ -156,7 +156,22 @@ export type QueryPlan = {
   lead: string[];
   /** Every word searched for, synonyms included, for matching brands. */
   terms: string[];
+  /**
+   * The whole query as a food's own name, singular, with synonyms: a name
+   * whose first part is one of these ("Banana, raw" for "bananas") is the
+   * food itself, not a dish that starts with it ("Banana chips").
+   */
+  heads: string[];
 };
+
+/** "bananas" -> "banana", "tomatoes" -> "tomato"; short words are kept. */
+export function singular(word: string): string {
+  if (word.length > 4 && word.endsWith("oes")) return word.slice(0, -2);
+  if (word.length > 3 && word.endsWith("s") && !word.endsWith("ss")) {
+    return word.slice(0, -1);
+  }
+  return word;
+}
 
 const prefix = (phrase: string) => {
   const words = tokens(phrase);
@@ -197,6 +212,13 @@ export function planQuery(text: string, vocab?: Vocabulary): QueryPlan | null {
     terms: [
       ...new Set(
         fixed.flatMap((w) => [w, ...(SYNONYMS[w] ?? [])].flatMap(tokens)),
+      ),
+    ],
+    heads: [
+      ...new Set(
+        [fixed.join(" "), ...(SYNONYMS[fixed.join(" ")] ?? [])].map((h) =>
+          tokens(h).map(singular).join(" "),
+        ),
       ),
     ],
   };
